@@ -1,12 +1,36 @@
-# Roblox Battle Royale
+# DEADZONE: Final Descent
 
 This guide applies to the entire repository. Write Luau in VS Code on macOS, sync with Roblox Studio through Rojo 7.8.0, and use Git with GitHub for version control.
 
 ## Game vision
 
-Build an original multiplayer battle royale inspired by modern games in the genre. Squads compete as the safe zone shrinks. Players collect loot, manage inventories, and spend in-game currency at buy stations. Eliminated players do not respawn automatically during a match. Teammates can buy them back. The last surviving squad wins.
+Build **DEADZONE: Final Descent** as an original first-person battle royale. Launch with casual Solos. Each entrant is a team of one. The last survivor wins, subject to approved redemption rules. Never respawn players automatically during active play. Self-revive while downed and an earned return after a redemption duel are separate mechanics. Reserve squad victories and teammate buy-backs for future team modes, starting with Duos before Trios and Quads.
 
-These are design goals. Confirm what exists in the code before planning a feature.
+Use [GAME_DESIGN.md](GAME_DESIGN.md) for all 34 decisions, detailed rules and balance tables. Use [ROADMAP.md](ROADMAP.md) for build order, acceptance tests and release gates. Check the code before planning. Treat trial values as configurable experiments and resolve open questions with the developer before shipping affected features. Roadmap examples and role assignments do not authorize delegation, edits or Git actions.
+
+### Design decision index
+
+Check the relevant numbered decisions before changing a system. The design document holds the full requirements.
+
+- **Match flow** — 1. Solos first. 2. 30 entrants. 3. Short matches. 4. Helicopter deployment. 5. Compact mixed island. 6. Realistic, cinematic environments. 7. First-person combat. 8. Balanced movement with slide canceling.
+- **Combat and inventory** — 9. Health and armor. 10. Hybrid inventory. 11. Rarity controls attachments. 12. Hybrid loadouts. 13. Player and weapon progression. 14. Exclusive premium gear with trade-offs. 15. Self-revive and redemption.
+- **Island economy** — 16. Unlimited buy-station stock. 17. Three contracts. 18. Single-use loot chests. 19. Five gas phases and two moving circles. 20. ATVs and motorcycles. 21. Killstreak acquisition. 22. Three selected perks plus one rare find.
+- **Presentation and content** — 23. Interactive 3D lobby. 24. Personal avatars. 25. R15 art direction. 26. Modern military HUD. 27. Weather selected once per match. 28. 15 launch weapons. 29. Hybrid ballistics.
+- **Population and release** — 30. Automatic bot fill. 31. Casual first. 32. Seasons depend on demand. 33. DEADZONE: Final Descent.
+- **Platform support** — 34. Cross-platform launch target.
+
+## Development milestones
+
+- **Phase 1 proposal** — Agree on names, states and event data before coding. Demonstrate two consecutive Solo rounds on the baseplate without restarting Studio. Use a separate test configuration with two players, a five-second countdown and five seconds of results. Cancel below two during countdown. Lock the active roster, count each elimination or disconnect once, issue one result and clear round data and listeners. One survivor wins, zero draw. Never award an empty server a win. Follow the roadmap checklist for late joins, deadlines and repeated events.
+- **Phases 2–8** — Measure one dock lane before expanding. Then build controls, combat, the island and gas, second chances and bot fill in order. Resolve duel ties, downed-player eligibility and pending returns before finalizing victory checks.
+- **Launch rules** — One human starts a 30-second lobby countdown. Prioritize humans and fill to a configurable 30 entrants with bots at deployment. Lock the roster. Target 8–12 minutes of play and enforce a 15-minute ceiling from deployment, excluding matchmaking. Keep the trial helicopter route separate from the lobby timer.
+- **Phases 9–11** — Add content incrementally, verify account progression and store behavior, then run closed playtests. Apply the roadmap release gates. Defer ranked and seasons until their audience and balance conditions are met.
+
+## Platform, art and performance
+
+Design for all six platform groups from day one. Test Windows and macOS during prototype, PlayStation and Xbox during alpha, and Android and iPhone/iPad during beta. Bind shared actions to keyboard and mouse, gamepad and touch. Update prompts on input changes, support menus without a mouse and adapt the HUD to screen cutouts and TV viewing distances. Keep server rules identical. Verify cross-play where allowed, aim balance and account persistence across devices. Record each platform as untested until verified on real hardware for release. VR is outside launch scope.
+
+Aim for realistic cinematic lighting, materials and animation while preserving recognizable R15 avatars. Compare the approved Breakwater Docks view across the baseplate, blockout and finished lane. Repeat a 60-second walk after loading. Log hardware, resolution, graphics settings, client count, frame rate and memory. Treat 60 FPS at medium on the developer’s MacBook as a trial goal. Scale shadows, particles, reflections and distant detail individually while preserving silhouettes, cover, hitboxes and gas visibility. Measure server cost separately with one human and 0, 5, 15 and 29 bots.
 
 ## Architecture
 
@@ -18,7 +42,7 @@ Follow the mappings in `default.project.json`. Keep each responsibility in its o
 
 Keep startup scripts small. Move reusable behavior into focused Luau modules.
 
-Validate every client request on the server. Check inputs, permissions, and current game state before making changes. For example, when a player requests a buy-back, the server checks squad membership, elimination status, station access, and available funds. The server determines the price and applies the result.
+Validate every client request on the server. Check inputs, permissions, and current game state before making changes. For example, in a future team mode, when a player requests a buy-back, the server checks squad membership, elimination status, station access, and available funds. The server determines the price and applies the result.
 
 ## Agent coordination
 
@@ -29,6 +53,8 @@ Validate every client request on the server. Check inputs, permissions, and curr
 - Review each agent's changes and test evidence before integrating the work.
 
 ## Development workflow
+
+Request a Git preview after review. Obtain fresh explicit approval before staging, committing or pushing.
 
 - Work on one requested feature at a time. Explain the plan and affected files before coding.
 - Ask the developer before choosing unspecified names or making major architectural changes.

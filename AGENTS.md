@@ -63,6 +63,9 @@ Request a Git preview after review. Obtain fresh explicit approval before stagin
 
 ## Testing
 
+- For gameplay features, add or update automated tests for the intended behavior and relevant failure paths. For bug fixes, reproduce the bug with a failing regression test first when practical, then verify the fix. If automation cannot reproduce an engine behavior, explain why and provide a targeted Studio check.
+- Follow [tests/README.md](tests/README.md). Run `python3 -B tests/run.py` sequentially after relevant changes. Keep tests outside Rojo's production mappings and exercise the current game source. Never alter expected results or replace a baseline just to make a failure disappear.
+- Report the tested source and suite fingerprints, compilation, build, case totals and any blockers. Separate simulated evidence from Studio and device results. Investigate fixture limitations before attributing a failure to gameplay. Running tests gives no permission to edit production, stage, commit or push.
 - Provide test instructions for every feature. Include setup, actions, and expected results.
 - For multiplayer behavior, run a local server with multiple clients in Roblox Studio when possible. Check what each player sees and what the server records.
 - Include failure cases. For example, a rejected buy-back should leave the balance and elimination status unchanged.

@@ -7,16 +7,6 @@ local function startPair(newWorld)
 	return w, second
 end
 
-local function readyCount(w)
-	local n = 0
-	for _, line in w.logs do
-		if string.find(line, "Ready for spawning", 1, true) then
-			n += 1
-		end
-	end
-	return n
-end
-
 return {
 	C01 = function(newWorld)
 		local w, second = startPair(newWorld)
@@ -26,7 +16,7 @@ return {
 		assert(canceled.state == "Waiting" and canceled.deadline == nil, "Countdown did not cancel")
 		w.clock:advance(2)
 		assert(w:latest().revision == canceled.revision, "Canceled timer published a new snapshot")
-		assert(w.clock:pending() == 0 and readyCount(w) == 0, "Canceled timer did not drain silently")
+		assert(w.clock:pending() == 0 and w:activeStarts() == 0, "Canceled timer did not drain silently")
 	end,
 
 	C02 = function(newWorld)
@@ -39,7 +29,7 @@ return {
 		assert(s.connectedCount == 2 and s.state == "Countdown", "Reconnect failed to restore the pair")
 		assert(s.roundId == 2 and s.deadline == 7, "Reconnect must receive five fresh seconds")
 		w.clock:advance(5)
-		assert(readyCount(w) == 1 and w:latest().deadline == nil, "Expected only the replacement attempt to finish")
+		assert(w:activeStarts() == 1 and w:latest().deadline == 67, "Expected only the replacement attempt to finish")
 	end,
 
 	C03 = function(newWorld)
@@ -51,10 +41,10 @@ return {
 		local replacement = w:latest()
 		assert(replacement.roundId == 2 and replacement.deadline == 8, "Missing replacement attempt")
 		w.clock:advance(2) -- Original attempt expires at t=5, replacement expires at t=8.
-		assert(readyCount(w) == 0 and w.clock:pending() == 1, "Stale timer interfered with replacement")
+		assert(w:activeStarts() == 0 and w.clock:pending() == 1, "Stale timer interfered with replacement")
 		assert(w:latest().revision == replacement.revision, "Stale timer republished MatchStatus")
 		w.clock:advance(3)
-		assert(readyCount(w) == 1 and w:latest().roundId == 2, "Replacement failed to finish exactly once")
+		assert(w:activeStarts() == 1 and w:latest().roundId == 2, "Replacement failed to finish exactly once")
 	end,
 
 	C04 = function(newWorld)
@@ -90,7 +80,7 @@ return {
 		first:join()
 		assert(first:latest().deadline == 5, "Expected coincident removal and deadline")
 		first.clock:advance(5)
-		assert(first:latest().state == "Waiting" and readyCount(first) == 0, "Removal first must cancel")
+		assert(first:latest().state == "Waiting" and first:activeStarts() == 0, "Removal first must cancel")
 
 		local last, second = startPair(newWorld)
 		last.clock:delay(5, function()
@@ -98,8 +88,8 @@ return {
 		end)
 		last.clock:advance(5)
 		local s = last:latest()
-		assert(s.state == "Countdown" and s.deadline == nil, "Expiry first must preserve the hold")
-		assert(s.connectedCount == 1 and readyCount(last) == 1, "Expiry first lost completion or departure")
+		assert(s.state == "Active" and s.deadline == 65 and s.participantCount == 1, "Expiry first must preserve play")
+		assert(s.connectedCount == 1 and last:activeStarts() == 1, "Expiry first lost completion or departure")
 
 		-- The player is gone, but the removal event has not reached the service.
 		local queued, missing = startPair(newWorld)
@@ -107,7 +97,7 @@ return {
 		queued.clock:advance(5)
 		local canceled = queued:latest()
 		assert(canceled.state == "Waiting" and canceled.connectedCount == 1, "Deadline missed a detached player")
-		assert(readyCount(queued) == 0, "Detached player incorrectly qualified for completion")
+		assert(queued:activeStarts() == 0, "Detached player incorrectly qualified for completion")
 		queued.players.PlayerRemoving:Fire(missing)
 		assert(queued:latest().revision == canceled.revision, "Late removal double-counted a departure")
 	end,
@@ -124,7 +114,7 @@ return {
 		end
 		local revision = w:latest().revision
 		w.clock:advance(10)
-		assert(w.clock:pending() == 0 and readyCount(w) == 0, "Canceled timers leaked or signaled readiness")
+		assert(w.clock:pending() == 0 and w:activeStarts() == 0, "Canceled timers leaked or signaled readiness")
 		assert(w:latest().revision == revision, "Draining canceled timers published stale state")
 		assert(w.players.PlayerAdded:count() == 1 and w.players.PlayerRemoving:count() == 1, "Listeners accumulated")
 	end,

@@ -21,7 +21,14 @@ function VirtualClock:delay(seconds, callback, ...)
 	while index > 1 and self.queue[index - 1].due > due do
 		index -= 1
 	end
-	table.insert(self.queue, index, { due = due, callback = callback, args = table.pack(...) })
+	local event = { due = due, callback = callback, args = table.pack(...) }
+	table.insert(self.queue, index, event)
+	return event
+end
+
+function VirtualClock:cancel(event)
+	local index = assert(table.find(self.queue, event), "Timer is not pending")
+	table.remove(self.queue, index)
 end
 
 function VirtualClock:advance(seconds)

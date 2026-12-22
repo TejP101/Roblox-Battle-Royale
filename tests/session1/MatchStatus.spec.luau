@@ -28,8 +28,9 @@ return {
 		w:leave(second)
 		w:join()
 		w.clock:advance(5)
-		local attempts = { 0, 0, 1, 1, 2, 2 }
-		assert(#w.snapshots == #attempts, "Expected startup, two joins, cancellation, rejoin and completion")
+		local attempts = { 0, 0, 1, 1, 2, 2, 2 }
+		assert(w.snapshots[6].preparing and w.snapshots[7].state == "Active", "Missing preparation or release")
+		assert(#w.snapshots == #attempts, "Expected startup, two joins, cancellation, rejoin, preparation and release")
 		for i, s in w.snapshots do
 			assert(s.revision == i, "Missing or repeated revision at publication " .. i)
 			assert(s.roundId == attempts[i], "Attempt changed at the wrong time for publication " .. i)
@@ -46,15 +47,16 @@ return {
 		w:join()
 		assert(w:latest().deadline == 6, "Retry did not publish its own deadline")
 		w.clock:advance(5)
-		assert(w:latest().state == "Countdown" and w:latest().deadline == nil, "Hold retained a deadline")
+		assert(w.snapshots[#w.snapshots - 1].deadline == nil, "Preparation retained countdown deadline")
+		assert(w:latest().state == "Active" and w:latest().deadline == 66, "Retry missing active deadline")
 	end,
 
 	D04 = function(newWorld)
 		local w = newWorld({ initial = 2 })
 		w:start()
-		w.clock:advance(5)
+		w.clock:advance(65)
 		local held = w:latest()
-		assert(held.state == "Countdown" and held.deadline == nil and held.roundId == 1, "Hold not reached")
+		assert(held.state == "Waiting" and held.held and held.deadline == nil and held.roundId == 1, "Hold not reached")
 		w:leave(w.initial[1])
 		w:leave(w.initial[2])
 		w:join()
@@ -64,15 +66,9 @@ return {
 		for i, count in { 1, 0, 1, 2 } do
 			local s = w.snapshots[held.revision + i]
 			assert(s.connectedCount == count and s.roundId == 1, "Hold lost roster or attempt at change " .. i)
-			assert(s.state == "Countdown" and s.deadline == nil, "Hold restarted at change " .. i)
+			assert(s.state == "Waiting" and s.held and s.deadline == nil, "Hold restarted at change " .. i)
 		end
-		local completions = 0
-		for _, line in w.logs do
-			if string.find(line, "Ready for spawning", 1, true) then
-				completions += 1
-			end
-		end
-		assert(completions == 1 and w.clock:pending() == 0, "Roster churn repeated completion or scheduled work")
+		assert(w:activeStarts() == 1 and w.clock:pending() == 0, "Roster churn repeated completion or scheduled work")
 	end,
 
 	D05 = function(newWorld)
@@ -81,12 +77,19 @@ return {
 		assert(w.players.CharacterAutoLoads == false, "Studio startup must disable automatic characters")
 		local first = w:join()
 		local second = w:join()
+		assert(not first.Character and not second.Character, "Unexpected pre-countdown spawn")
 		w.clock:advance(15)
-		assert(w:latest().state == "Countdown" and w:latest().deadline == nil, "Expected a completed hold")
-		assert(not w.players.CharacterAutoLoads and not first.Character and not second.Character, "Unexpected spawn")
+		assert(w:latest().state == "Active" and w:latest().deadline == 65, "Missing active round")
+		assert(not w.players.CharacterAutoLoads and first.loads == 1 and second.loads == 1, "Expected one explicit load each")
+		w.clock:advance(50)
+		assert(w:latest().held and not first.Character and not second.Character, "Characters persisted after expiry")
 		for _, s in w.snapshots do
-			assert(s.state == "Waiting" or s.state == "Countdown", "Unexpected gameplay state")
-			assert(s.remaining == 0, "No living entrants are allowed before spawning")
+			assert(s.state == "Waiting" or s.state == "Countdown" or s.state == "Active", "Unexpected gameplay state")
+			if s.state == "Active" then
+				assert(s.remaining == nil and s.participantCount == 2, "Participants are not an elimination count")
+			else
+				assert(s.remaining == 0, "No living entrants outside play")
+			end
 			assert(s.outcome == nil and s.winnerName == nil and s.winnerUserId == nil, "Unexpected match result")
 		end
 	end,

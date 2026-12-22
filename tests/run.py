@@ -14,6 +14,7 @@ import unittest
 import xml.etree.ElementTree as ET
 
 sys.dont_write_bytecode = True
+from test_session2 import MODULES
 from test_session1 import CASES, ROOT, TESTS, Scenario, source_bundle
 
 VERSION = "0.750"
@@ -100,6 +101,10 @@ def check_build(tmp):
         "client/init.client": find_child(starter, "Client", "LocalScript"),
         "shared/Hello": find_child(shared, "Hello", "ModuleScript"),
     }
+    for file in MODULES:
+        folder, name = file.split("/")
+        parent = server if folder == "server" else scripts["client/init.client"]
+        scripts[file] = find_child(parent, name, "ModuleScript")
     for file, instance in scripts.items():
         if instance.findtext("Properties/*[@name='Source']") != (ROOT / "src" / (file + ".luau")).read_text():
             raise AssertionError(f"Built source mismatch: {file}")
@@ -177,12 +182,14 @@ def run_cases(tmp, timeout):
 def compare(suite, results):
     readme = TESTS / "README.md"
     content = readme.read_text() if readme.exists() else ""
-    match = re.search(r"<!-- verified-baseline: (.+?) -->", content)
-    if not match:
+    records = re.findall(r"<!-- verified-baseline: (.+?) -->", content)
+    if not records:
         print("No baseline available")
         return
-    baseline = json.loads(match[1])
-    if baseline["suite"] != suite or baseline["passed"] != list(CASES) or sys.platform != "darwin":
+    baselines = [json.loads(record) for record in records]
+    if sys.platform != "darwin" or not any(
+        b["suite"] == suite and b["passed"] == list(CASES) for b in baselines
+    ):
         print("No comparable baseline: suite, manifest or platform changed")
         return
     failures = [key for key, value in results.items() if value == "failed"]

@@ -23,8 +23,8 @@ return {
 		assert(not players[2].Character and w:latest().participantCount == 0, "Partner left frozen")
 		local replacement = w:join(players[1].UserId)
 		w.clock:advance(16)
-		assert(not players[1].Character and replacement.loads == 0, "Late load or rejoin bypassed hold")
-		assert(w:latest().held and w:latest().connectedCount == 2, "Hold restarted")
+		assert(not players[1].Character and replacement.loads == 1, "Late load or duplicate replacement")
+		assert(w:latest().state == "Active" and w:latest().roundId == 2 and w:activeStarts() == 1, "Replacement missed fresh attempt")
 	end,
 
 	G02 = function(newWorld)
@@ -85,12 +85,14 @@ return {
 	end,
 
 	G07 = function(newWorld)
-		local w, pair = activePair(newWorld)
-		w:leave(pair[2])
+		local w = newWorld({ initial = 3 })
+		w:start()
+		w.clock:advance(5)
+		w:leave(w.initial[2])
 		w.clock:advance(59.99)
 		local s = w:latest()
-		assert(s.state == "Active" and s.deadline == 65 and s.participantCount == 1, "Premature end")
-		assert(pair[1].Character and not pair[1].Character.root.Anchored, "Remaining participant disabled")
+		assert(s.state == "Active" and s.deadline == 65 and s.aliveCount == 2, "Premature end with two survivors")
+		assert(w.initial[1].Character and not w.initial[1].Character.root.Anchored, "Remaining participant disabled")
 	end,
 
 	G08 = function(newWorld)
@@ -98,11 +100,12 @@ return {
 		local late = w:join()
 		w:leave(pair[1])
 		w:leave(pair[2])
+		w.clock:advance(0)
 		local s = w:latest()
-		assert(s.held and s.holdReason == "Empty" and s.connectedCount == 1 and s.participantCount == 0, "Empty roster")
-		assert(not s.deadline and w.clock:pending() == 0, "Empty round retained timer")
+		assert(not s.held and s.state == "Results" and s.outcome == "Draw" and s.connectedCount == 1 and s.participantCount == 0, "Empty roster")
+		assert(s.deadline == 10 and w.clock:pending() == 1, "Missing Results timer")
 		w.clock:advance(61)
-		assert(w:latest() == s and late.loads == 0, "Empty round restarted")
+		assert(w:latest().state == "Waiting" and late.loads == 0 and w.clock:pending() == 0, "Empty round restarted")
 	end,
 
 	G09 = function(newWorld)

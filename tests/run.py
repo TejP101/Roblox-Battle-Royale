@@ -15,6 +15,7 @@ import xml.etree.ElementTree as ET
 
 sys.dont_write_bytecode = True
 from test_session2 import MODULES
+from test_session3 import MODULES as SESSION3_MODULES
 from test_session1 import CASES, ROOT, TESTS, Scenario, source_bundle
 
 VERSION = "0.750"
@@ -101,7 +102,7 @@ def check_build(tmp):
         "client/init.client": find_child(starter, "Client", "LocalScript"),
         "shared/Hello": find_child(shared, "Hello", "ModuleScript"),
     }
-    for file in MODULES:
+    for file in (*MODULES, *SESSION3_MODULES):
         folder, name = file.split("/")
         parent = server if folder == "server" else scripts["client/init.client"]
         scripts[file] = find_child(parent, name, "ModuleScript")
@@ -179,6 +180,15 @@ def run_cases(tmp, timeout):
     return results
 
 
+def check_guide():
+    guide = (TESTS / "README.md").read_text().split("## Regression evidence")[0]
+    ranges = re.findall(r"\| ([A-Z])(\d{2})–\1(\d{2}) \|", guide)
+    documented = [f"{group}{n:02}" for group, first, last in ranges
+                  for n in range(int(first), int(last) + 1)]
+    if sorted(documented) != sorted(CASES) or f"There are {len(CASES)} scenarios." not in guide:
+        raise AssertionError("Update the scenario count and case ranges in tests/README.md")
+
+
 def compare(suite, results):
     readme = TESTS / "README.md"
     content = readme.read_text() if readme.exists() else ""
@@ -234,8 +244,9 @@ def main():
     if inputs() != (production, suite):
         print("INVALID: inputs changed during execution. Rerun for fresh evidence.")
         return 1
+    documented = check("Testing guide case inventory", check_guide)
     compare(suite, results)
-    success = compiled and built and bool(results) and all(v == "passed" for v in results.values())
+    success = compiled and built and documented and bool(results) and all(v == "passed" for v in results.values())
     print("Overall:", "PASS" if success else "NOT PASSED")
     return 0 if success else 1
 

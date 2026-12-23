@@ -4,6 +4,7 @@ from pathlib import Path
 import unittest
 
 import test_session2
+import test_session3
 
 ROOT = Path(__file__).resolve().parents[1]
 TESTS = ROOT / "tests"
@@ -13,7 +14,7 @@ SPECS = {
     "EdgeCases": ("C", 7),
     "MatchStatus": ("D", 5),
 }
-GROUPS = {**SPECS, **test_session2.SPECS}
+GROUPS = {**SPECS, **test_session2.SPECS, **test_session3.SPECS}
 CASES = {f"{letter}{n:02}": name for name, (letter, count) in GROUPS.items()
          for n in range(1, count + 1)}
 CASES.update(test_session2.HUD_CASES)
@@ -21,6 +22,8 @@ CASES.update(test_session2.HUD_CASES)
 
 def spec_path(name):
     session = "session1" if name in SPECS else "session2"
+    if name in test_session3.SPECS:
+        session = "session3"
     return TESTS / session / f"{name}.spec.luau"
 
 
@@ -33,11 +36,11 @@ def source_bundle():
 
     lines = ["local sources = {}"]
     for file in ("server/init.server", "client/init.client", "server/MatchService", "server/DevelopmentConfig",
-                 *test_session2.MODULES):
+                 *test_session2.MODULES, *test_session3.MODULES):
         source = ROOT / "src" / (file + ".luau")
         name = {"server/init.server": "Server", "client/init.client": "Client"}.get(file, Path(file).name)
         lines.extend([f"sources.{name} = function(game, workspace, task, Instance, script, require, print, "
-                      "Enum, Vector3, Vector2, Color3, UDim2, warn, UDim, TweenInfo, NumberSequence, NumberSequenceKeypoint)",
+                      "Enum, Vector3, Vector2, Color3, UDim2, warn, UDim, TweenInfo, NumberSequence, NumberSequenceKeypoint, CFrame)",
                       source.read_text(encoding="utf-8"), "end"])
     for lib in ("VirtualClock", "CharacterFakes", "RobloxFakes"):
         source = TESTS / "support" / (lib + ".luau")

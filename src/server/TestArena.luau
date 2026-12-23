@@ -6,6 +6,7 @@ local Workspace = game:GetService("Workspace")
 
 local TestArena = {}
 local model: Model? = nil
+local deck: BasePart? = nil
 local pads: { SpawnLocation } = {}
 local restoreScene: (() -> ())? = nil
 
@@ -208,11 +209,12 @@ function TestArena.destroy()
 		restoreScene = nil
 	end
 	pads = {}
+	deck = nil
 end
 
-function TestArena.build(size: number): { SpawnLocation }
+function TestArena.build(size: number): ({ SpawnLocation }, BasePart?)
 	if model and model.Parent == Workspace then
-		return pads
+		return pads, deck
 	end
 	TestArena.destroy()
 	local yard = Instance.new("Model")
@@ -257,7 +259,8 @@ function TestArena.build(size: number): { SpawnLocation }
 		return block
 	end
 
-	paintDeck(part(floor, "Deck", rgb(142, 135, 125), concrete, 0, -1, 0, 200, 1, 200))
+	deck = part(floor, "Deck", rgb(142, 135, 125), concrete, 0, -1, 0, 200, 1, 200)
+	paintDeck(deck)
 	for _, sign in { -1, 1 } do
 		local inward = if sign == -1 then Enum.NormalId.Back else Enum.NormalId.Front
 		local side = if sign == -1 then Enum.NormalId.Right else Enum.NormalId.Left
@@ -350,7 +353,7 @@ function TestArena.build(size: number): { SpawnLocation }
 	restoreScene = dusk()
 	yard.Parent = Workspace
 	model = yard
-	return pads
+	return pads, deck
 end
 
 return table.freeze(TestArena)

@@ -18,7 +18,7 @@ function DevelopmentConfig.resolve(soloRequested: boolean)
 		testArenaEnabled = true,
 		arenaSize = 200,
 		hudEnabled = true,
-		resultsSeconds = 5, -- Reserved for the prototype's later Results state.
+		resultsSeconds = 5,
 	})
 end
 

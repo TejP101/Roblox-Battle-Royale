@@ -101,7 +101,7 @@ local function vector(x, y, z)
 end
 local enums = {}
 for _, kind in { "Material", "SurfaceType", "NormalId", "SurfaceGuiSizingMode",
-	"ScreenInsets", "SafeAreaCompatibility", "Font", "EasingStyle", "EasingDirection", "PlaybackState" } do
+	"CameraType", "ScreenInsets", "SafeAreaCompatibility", "Font", "EasingStyle", "EasingDirection", "PlaybackState" } do
 	enums[kind] = setmetatable({}, { __index = function(_, name) return name end })
 end
 
@@ -151,6 +151,9 @@ local function publicationFakes(world)
 				end
 			end,
 		})
+	end
+	function world:sendSnapshot(snapshot)
+		self.status.Value = http:JSONEncode(snapshot)
 	end
 	return http, instance
 end
@@ -215,13 +218,33 @@ local function startClient(world, sources, services, game, task, log, player, vi
 		fromOffset = function(x, y) return position(0, x, 0, y) end,
 		fromScale = function(x, y) return position(x, 0, y, 0) end,
 	}
-	local client = { MatchStatusUI = {}, Destroying = signal() }
+	local workspaceSignals = observable("WorkspaceSignals")
+	function world.workspace:GetPropertyChangedSignal(name)
+		return workspaceSignals:GetPropertyChangedSignal(name)
+	end
+	function world:replaceCamera()
+		local camera = observable("Camera")
+		camera.ViewportSize, camera.FieldOfView, camera.CameraType = viewport, 70, "Custom"
+		self.workspace.CurrentCamera = camera
+		workspaceSignals:GetPropertyChangedSignal("CurrentCamera"):Fire()
+		return camera
+	end
+	world:replaceCamera()
+	local client = { Destroying = signal() }
+	for _, name in { "MatchStatusUI", "ResultsUI", "EliminationCamera" } do
+		client[name] = { Name = name, Parent = client }
+	end
 	local properties = { new = table.pack }
+	local frames = { new = table.pack, lookAt = function(eye, target) return { eye = eye, target = target } end }
+	local cache = {}
 	local function requireClient(module)
-		assert(module == client.MatchStatusUI, "Unexpected client module")
-		return sources.MatchStatusUI(game, world.workspace, task, instance, module, nil, log,
-			enums, nil, { new = vector }, { fromRGB = vector }, dimensions, log,
-			{ new = dim }, properties, properties, properties)
+		assert(module.Parent == client and client[module.Name] == module, "Unexpected client module")
+		if not cache[module] then
+			cache[module] = sources[module.Name](game, world.workspace, task, instance, module, requireClient, log,
+				enums, { new = vector }, { new = vector }, { fromRGB = vector }, dimensions, log,
+				{ new = dim }, properties, properties, properties, frames)
+		end
+		return cache[module]
 	end
 	sources.Client(game, world.workspace, task, instance, client, requireClient, log)
 	return gui, client, window
@@ -261,13 +284,18 @@ function RobloxFakes.new(sources, options)
 	end
 
 	local http, instance = publicationFakes(world)
+	-- Flush one-shot heartbeats after already queued events at this timestamp.
+	local heartbeat = {}
+	function heartbeat:Once(callback)
+		return world.clock:delay(0, callback)
+	end
 	local services = {
 		Players = world.players,
 		Workspace = world.workspace,
 		Lighting = world.lighting,
 		ReplicatedStorage = world.storage,
 		HttpService = http,
-		RunService = { IsStudio = function() return options.studio ~= false end },
+		RunService = { Heartbeat = heartbeat, IsStudio = function() return options.studio ~= false end },
 	}
 	local game = {}
 	function game:GetService(name)
@@ -288,7 +316,7 @@ function RobloxFakes.new(sources, options)
 	local server = { Name = "Server" }
 	local modules = {}
 	local cache = {}
-	for _, name in { "DevelopmentConfig", "MatchService", "SpawnService", "TestArena" } do
+	for _, name in { "DevelopmentConfig", "MatchService", "SpawnService", "TestArena", "EliminationService", "MatchRules" } do
 		local child = { Name = name, Parent = server }
 		server[name] = child
 		modules[child] = assert(sources[name], "Missing source " .. name)

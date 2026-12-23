@@ -46,7 +46,7 @@ return {
 		w.clock:advance(60)
 		assert(w:latest().state == "Active" and w.clock:pending() == 1, "Ended before published deadline")
 		w.clock:advance(0.25)
-		assert(w:latest().holdReason == "TimeExpired", "Missed corrected deadline")
+		assert(w:latest().state == "Results" and w:latest().deadline == 70, "Missed corrected deadline")
 	end,
 
 	F05 = function(newWorld)
@@ -55,9 +55,9 @@ return {
 			local before = w:latest()
 			w.clock:advance(if solo then 600 else 60)
 			local s = w:latest()
-			assert(s.revision == before.revision + 1 and s.state == "Waiting" and s.held, "Expected one hold")
-			assert(s.holdReason == "TimeExpired" and not s.deadline and not s.preparing, "Invalid expiry")
-			assert(s.connectedCount == #w.initial and s.participantCount == 0 and w.clock:pending() == 0, "Roster leaked")
+			assert(s.revision == before.revision + 1 and s.state == "Results" and not s.held, "Expected one result")
+			assert(not s.holdReason and s.deadline == before.deadline + 5 and not s.preparing, "Invalid expiry")
+			assert(s.connectedCount == #w.initial and s.participantCount == 0 and w.clock:pending() == 1, "Roster leaked")
 			for _, p in w.initial do
 				assert(not p.Character and not p.lastCharacter.Parent and not p.RespawnLocation, "Avatar leaked")
 				assert(not p:GetAttribute("MatchRoundId") and p.CharacterAdded:count() == 0, "Round resources leaked")
@@ -70,19 +70,21 @@ return {
 		w.clock:advance(60)
 		local late = w:join()
 		local s = w:latest()
-		w.clock:advance(700)
-		assert(w:latest() == s and s.held and s.roundId == 1 and late.loads == 0, "Hold restarted")
-		assert(w.clock:pending() == 0, "Pending work after expiry")
+		w.clock:advance(4)
+		assert(w:latest() == s and s.roundId == 1 and late.loads == 0, "Premature restart")
+		w.clock:advance(6)
+		assert(w:latest().roundId == 2 and late.loads == 1 and w.clock:pending() == 1, "Late player missed restart")
 	end,
 
 	F07 = function(newWorld)
 		local w = active(newWorld)
 		w:leave(w.initial[1])
+		w.clock:advance(0)
+		local s = w:latest()
+		assert(s.state == "Results" and s.outcome == "Victory", "Missing last-survivor victory")
+		assert(s.winnerUserId == w.initial[2].UserId and s.deadline == 10, "Invalid winner or timer")
 		w.clock:advance(60)
-		for _, s in w.snapshots do
-			assert(s.state ~= "Results" and not s.winnerUserId and not s.winnerName and not s.outcome, "Unexpected result")
-		end
-		assert(w:latest().holdReason == "TimeExpired", "Single participant ended early")
+		assert(w:latest().state == "Waiting" and w:latest().roundId == 1 and w.clock:pending() == 0, "Old expiry survived reset")
 	end,
 
 	F08 = function(newWorld)
@@ -94,9 +96,9 @@ return {
 		local revision = w:latest().revision
 		w.clock:advance(60)
 		local s = w:latest()
-		assert(s.revision == revision + 1 and s.held and s.connectedCount == 3, "Published expired Active state")
+		assert(s.revision == revision + 1 and s.state == "Results" and s.connectedCount == 3, "Published expired Active state")
 		w:service().start()
-		assert(w:latest() == s and w.clock:pending() == 0, "Held round re-entered Countdown")
+		assert(w:latest() == s and w.clock:pending() == 1, "Results duplicated timer")
 	end,
 
 	-- Read the existing HUD formatter against the actual replicated payloads.
@@ -146,7 +148,7 @@ return {
 		local p = w.initial[1]
 		assert(w:describe(p, old).timer == "00:00", "Negative timer")
 		local view = w:describe(p)
-		assert(view.mode == "Held" and view.timer == "" and view.title == "Match ended", "Stale end display")
+		assert(view.mode == "Results" and view.timer == "4" and view.title == "Next round in 4", "Stale end display")
 	end,
 
 	I07 = function(newWorld)
@@ -165,7 +167,7 @@ return {
 	end,
 
 	I08 = function(newWorld)
-		local w = newWorld({ initial = 2 })
+		local w = newWorld({ initial = 3 })
 		w:start()
 		local p = w.initial[1]
 		local before = w:describe(p)
@@ -176,7 +178,7 @@ return {
 		w.clock:advance(1)
 		local current = w:describe(p)
 		assert(not w.ui.announcement(start, current), "Replayed start after roster or clock update")
-		assert(start.counter == "2  IN ROUND" and current.counter == "1  IN ROUND", "Participant label")
+		assert(start.counter == "3  ALIVE" and current.counter == "2  ALIVE", "Participant label")
 	end,
 
 	I09 = function(newWorld)
@@ -185,7 +187,7 @@ return {
 		local before = w:describe(p)
 		w.clock:advance(60)
 		local ended = w:describe(p)
-		assert(ended.clock == "00:00" and ended.counter == "0  IN ROUND", "Stale header")
+		assert(ended.clock == "00:00" and ended.counter == "2  ALIVE", "Stale header")
 		assert(w.ui.announcement(before, ended) == "MATCH ENDED", "Missing end announcement")
 		assert(not w.ui.announcement(ended, ended) and not w.ui.announcement(nil, ended), "Replayed end")
 	end,
@@ -234,7 +236,8 @@ return {
 		for _, arrival in { 5, 5.05 } do
 			local w = newWorld({ initial = 2 })
 			w:start()
-			local callback = table.remove(w.clock.queue, 1)
+			local callback = w.clock.queue[1]
+			callback.due = arrival + 1 -- Still cancelable while delivery is delayed.
 			w.clock:advance(arrival)
 			local late = w:join()
 			callback.callback(table.unpack(callback.args, 1, callback.args.n))
@@ -298,22 +301,22 @@ return {
 	end,
 
 	I14 = function(newWorld)
-		local w = newWorld({ initial = 2 })
+		local w = newWorld({ initial = 3 })
 		w:start()
 		local gui = w:startClient(w.initial[1])
 		local screen = assert(gui:FindFirstChild("MatchStatusUI"), "Missing multiplayer screen")
 		local counter = screen:FindFirstChild("Match"):FindFirstChild("Participants")
-		assert(counter.Text == "0  IN ROUND", "Counter must start empty")
+		assert(counter.Text == "0  ALIVE", "Counter must start empty")
 		w.clock:advance(5)
-		assert(counter.Text == "2  IN ROUND", "Wrong rendered count after release")
+		assert(counter.Text == "3  ALIVE", "Wrong rendered count after release")
 		w:join()
-		assert(counter.Text == "2  IN ROUND", "Rendered count included a late join")
+		assert(counter.Text == "3  ALIVE", "Rendered count included a late join")
 		w:leave(w.initial[2])
-		assert(counter.Text == "1  IN ROUND", "Rendered count missed departure")
+		assert(counter.Text == "2  ALIVE", "Rendered count missed departure")
 		w.clock:advance(60)
-		assert(counter.Text == "0  IN ROUND" and #gui:GetChildren() == 1, "Stale or duplicate HUD at expiry")
-		local headline = screen:FindFirstChild("Announcement"):FindFirstChild("Headline")
-		assert(headline.Text:gsub(" ", "") == "MATCHENDED", "Missing end text")
+		assert(counter.Text == "2  ALIVE" and #gui:GetChildren() == 1, "Stale or duplicate HUD at expiry")
+		assert(not screen:FindFirstChild("Announcement").Visible, "Overlapping end announcement")
+		assert(screen:FindFirstChild("Results"):FindFirstChild("Title").Text == "DRAW", "Missing timeout result")
 	end,
 
 	I15 = function(newWorld)

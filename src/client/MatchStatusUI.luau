@@ -2,6 +2,11 @@
 local MatchStatusUI = {}
 
 type Snapshot = {
+	aliveCount: number,
+	outcome: string?,
+	winnerUserId: number?,
+	winnerName: string?,
+	standings: { { userId: number, placement: number, survivalSeconds: number, eliminated: boolean } }?,
 	revision: number,
 	roundId: number,
 	state: string,
@@ -32,7 +37,6 @@ type View = {
 }
 
 local holdMessages: { [string]: string } = {
-	TimeExpired = "Match ended",
 	SpawnTimeout = "Character loading timed out",
 	SpawnFailed = "Character loading failed",
 	NotEnoughPlayers = "Too few players to start",
@@ -51,6 +55,16 @@ function MatchStatusUI.describe(status: Snapshot, localRoundId: number?, now: nu
 	if status.held then
 		mode = "Held"
 		title = holdMessages[status.holdReason or ""] or "Development hold"
+	elseif status.state == "Results" then
+		mode = "Results"
+		if status.connectedCount >= status.minimumPlayers and seconds > 0 then
+			timer = tostring(seconds)
+			title = "Next round in " .. timer
+		elseif status.connectedCount < status.minimumPlayers then
+			title = "Waiting for players"
+		else
+			title = ""
+		end
 	elseif status.state == "Active" then
 		mode, title = "Active", ""
 		timer = ("%02d:%02d"):format(math.floor(seconds / 60), seconds % 60)
@@ -66,11 +80,11 @@ function MatchStatusUI.describe(status: Snapshot, localRoundId: number?, now: nu
 	end
 
 	return {
-		counter = ("%d  IN ROUND"):format(status.participantCount),
+		counter = ("%d  ALIVE"):format(status.aliveCount),
 		countdown = if mode == "Countdown" and seconds <= 3 then timer else "",
 		clock = if status.state == "Active" then timer
 			elseif mode == "Countdown" then ("00:%02d"):format(seconds)
-			elseif status.holdReason == "TimeExpired" then "00:00" else "--:--",
+			elseif mode == "Results" then "00:00" else "--:--",
 		badge = if status.soloTesting then "SOLO TEST" else "",
 		state = status.state,
 		mode = mode,
@@ -89,7 +103,7 @@ function MatchStatusUI.announcement(previous: View?, view: View): string?
 		and (not previous or previous.roundId ~= view.roundId or previous.mode ~= "Active") then
 		return "ROUND START"
 	end
-	if previous and previous.roundId == view.roundId and previous.state == "Active" and view.mode == "Held" then
+	if previous and previous.roundId == view.roundId and previous.state == "Active" and view.mode == "Results" then
 		return "MATCH ENDED"
 	end
 	return nil
@@ -119,7 +133,7 @@ function MatchStatusUI.layout(width: number, height: number, side: number,
 	return x, y, scale, bannerScale, compact
 end
 
-local function createDisplay(playerGui: PlayerGui)
+local function createDisplay(playerGui: PlayerGui, player: Player)
 	local tweenService = game:GetService("TweenService")
 	local guiService = game:GetService("GuiService")
 	local chat = game:GetService("TextChatService")
@@ -268,6 +282,7 @@ local function createDisplay(playerGui: PlayerGui)
 	local notice = block(footer, "Notice", 0, -51, 296, 26, steel, 0.12)
 	local message = label(notice, "Message", 0, 290, 13, white)
 
+	local results = require(script.Parent.ResultsUI).new(screen, block, label)
 	local function resize()
 		local area = screen.AbsoluteSize
 		local top = guiService:GetInsetArea(Enum.ScreenInsets.TopbarSafeInsets)
@@ -297,6 +312,20 @@ local function createDisplay(playerGui: PlayerGui)
 			local position = math.min(math.max(targetY, topEdge + half), bottomEdge - half)
 			panel.Position = UDim2.new(0.5, 0, 0, position)
 		end
+		local cardWidth = math.max(1, area.X - 20)
+		local cardX = area.X / 2
+		if bottom > 0 and bottomEdge - topEdge < 132 and area.X - side >= 300 then
+			-- On short landscape screens use the clear space beside chat.
+			cardWidth = area.X - side - 16
+			cardX = side + 8 + cardWidth / 2
+		end
+		local cardTop = if cardX ~= area.X / 2 then headerBottom else topEdge
+		local cardScale = math.min(cardWidth / 480, math.clamp(area.Y / 700, 0.62, 1.55),
+			math.max(0.45, (bottomEdge - cardTop) / 208))
+		results.scale.Scale = cardScale
+		local cardY = if results.panel.Visible and not notice.Visible then bottomEdge - 104 * cardScale
+			else math.min(bottomEdge - 104 * cardScale, math.max(area.Y / 2, cardTop + 104 * cardScale))
+		results.panel.Position = UDim2.fromOffset(cardX, cardY)
 		fit(banner, bannerScale, strip, headerBottom + strip * 40)
 		fit(center, centerScale, math.clamp(area.Y / 680, 0.68, 1.4), area.Y / 2)
 	end
@@ -317,7 +346,11 @@ local function createDisplay(playerGui: PlayerGui)
 	screen.Parent = playerGui
 	resize()
 
-	local function update(view: View, announcement: string?)
+	local function update(view: View, announcement: string?, current: Snapshot)
+		local wasVisible = results.panel.Visible
+		local personal = results.update(current, player)
+		if wasVisible ~= personal then resize() end
+		bar.Visible = current.state ~= "Results"
 		clock.Text = view.clock
 		counter.Text = view.counter
 		badge.Text = view.badge
@@ -328,8 +361,7 @@ local function createDisplay(playerGui: PlayerGui)
 			notice.Visible = showNotice
 			resize()
 		end
-		message.Text = if view.mode == "Held" and view.title == "Match ended" then "DEVELOPMENT HOLD"
-			else string.upper(view.title)
+		message.Text = string.upper(view.title)
 		center.Visible = view.countdown ~= ""
 		if center.Visible and number.Text ~= view.countdown then
 			number.Text = view.countdown
@@ -340,7 +372,13 @@ local function createDisplay(playerGui: PlayerGui)
 		elseif not center.Visible then
 			number.Text = ""
 		end
-		if announcement then
+		if personal or current.state == "Results" then
+			if banner.Visible then
+				enter:Cancel()
+				exit:Cancel()
+				banner.Visible = false
+			end
+		elseif announcement then
 			enter:Cancel()
 			exit:Cancel()
 			headline.Text = announcement:gsub(".", "%0 "):sub(1, -2)
@@ -351,6 +389,7 @@ local function createDisplay(playerGui: PlayerGui)
 	end
 	local function destroy()
 		for _, connection in connections do connection:Disconnect() end
+		results.destroy()
 		enter:Destroy()
 		exit:Destroy()
 		settle:Destroy()
@@ -382,9 +421,10 @@ function MatchStatusUI.start()
 		return
 	end
 
+	local camera = require(script.Parent.EliminationCamera).new(player)
 	local snapshot: Snapshot? = nil
 	local previous: View? = nil
-	local display: typeof(createDisplay(playerGui))? = nil
+	local display: typeof(createDisplay(playerGui, player))? = nil
 	local tickThread: thread? = nil
 	local function cancelTick()
 		if tickThread then
@@ -402,6 +442,7 @@ function MatchStatusUI.start()
 		local now = workspace:GetServerTimeNow()
 		local view = MatchStatusUI.describe(current, player:GetAttribute("MatchRoundId"), now)
 		if not view then
+			camera.set(false)
 			if display then
 				local old = display
 				display = nil
@@ -410,9 +451,17 @@ function MatchStatusUI.start()
 			return
 		end
 		if not display then
-			display = createDisplay(playerGui)
+			display = createDisplay(playerGui, player)
 		end
-		display.update(view, MatchStatusUI.announcement(previous, view))
+		local credited = player:GetAttribute("ResultRoundId") == current.roundId
+		-- MatchRoundId can clear before Results arrives. A preserved avatar
+		-- must keep its camera during that gap. Only stats require credit.
+		local eliminated = credited and player:GetAttribute("Eliminated") == true
+		local provisional = current.state == "Active" and view.mode == "LateJoin" and not player.Character and not eliminated
+		local watching = provisional or (current.state == "Active" and eliminated)
+		local winnerView = current.winnerUserId == player.UserId and (credited or player.Character ~= nil)
+		camera.set(watching or (current.state == "Results" and not winnerView), current.roundId, provisional)
+		display.update(view, MatchStatusUI.announcement(previous, view), current)
 		previous = view
 
 		-- Wake at the next visible second. Re-read server time after any scheduling delay.
@@ -437,7 +486,10 @@ function MatchStatusUI.start()
 	end
 
 	local statusChanged = status.Changed:Connect(readStatus)
-	local assigned = player:GetAttributeChangedSignal("MatchRoundId"):Connect(refresh)
+	local attributes = {}
+	for _, name in { "MatchRoundId", "ResultRoundId", "Placement", "SurvivalSeconds", "Eliminated" } do
+		table.insert(attributes, player:GetAttributeChangedSignal(name):Connect(refresh))
+	end
 	-- A character load may clear PlayerGui. Rebuild only if this exact HUD was removed.
 	local removed = playerGui.ChildRemoved:Connect(function(child)
 		if display and child == display.screen then
@@ -449,7 +501,8 @@ function MatchStatusUI.start()
 	end)
 	disconnect = function()
 		statusChanged:Disconnect()
-		assigned:Disconnect()
+		for _, connection in attributes do connection:Disconnect() end
+		camera.destroy()
 		removed:Disconnect()
 		cancelTick()
 		if display then

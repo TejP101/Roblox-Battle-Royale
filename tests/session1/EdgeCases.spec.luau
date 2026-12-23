@@ -88,7 +88,7 @@ return {
 		end)
 		last.clock:advance(5)
 		local s = last:latest()
-		assert(s.state == "Active" and s.deadline == 65 and s.participantCount == 1, "Expiry first must preserve play")
+		assert(s.state == "Results" and s.outcome == "Victory" and s.deadline == 10, "Expiry first must resolve the survivor")
 		assert(s.connectedCount == 1 and last:activeStarts() == 1, "Expiry first lost completion or departure")
 
 		-- The player is gone, but the removal event has not reached the service.

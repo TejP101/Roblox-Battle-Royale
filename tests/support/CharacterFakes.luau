@@ -22,7 +22,7 @@ end
 function CharacterFakes.player(world, signal, id)
 	local attributes, changes = {}, {}
 	local player = {
-		Parent = world.players, UserId = id, Name = "Player" .. id,
+		Parent = world.players, UserId = id, Name = "Player" .. id, DisplayName = "Tester" .. id,
 		CharacterAdded = signal(), loads = 0, createDelay = 0, returnDelay = 0,
 	}
 	function player:SetAttribute(key, value)
@@ -40,6 +40,11 @@ function CharacterFakes.player(world, signal, id)
 	function player:GetAttribute(key)
 		return attributes[key]
 	end
+	function player:die()
+		local humanoid = self.Character.humanoid
+		humanoid.Health = 0
+		humanoid.Died:Fire()
+	end
 	function player:LoadCharacterAsync()
 		self.loads += 1
 		self.spawn = self.RespawnLocation
@@ -48,8 +53,9 @@ function CharacterFakes.player(world, signal, id)
 			error("Simulated avatar failure")
 		end
 		local character = {
-			Parent = world.workspace, root = { Anchored = false }, humanoid = { Health = 100 },
+			Parent = world.workspace, root = { Anchored = false }, humanoid = { Health = 100, Died = signal() },
 		}
+		character.root.Parent = character
 		function character:FindFirstChild(name)
 			return if name == "HumanoidRootPart" then self.root else nil
 		end
